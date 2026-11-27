@@ -1,0 +1,20 @@
+SmalltalkCISpec {
+	#loading : [
+		SCIMetacelloLoadSpec {
+			#platforms : [
+				#pharo
+			],
+			#baseline : 'OpenPonkValidation',
+			#directory : 'src'
+		}
+	],
+	#testing : {
+		#packages : [ 'OpenPonk*' ],
+		#coverage : {
+			#packages : [
+				'OpenPonk-ModelValidation',
+				'OpenPonk-Validation'
+			]
+		}
+	}
+}
