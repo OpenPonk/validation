@@ -1,4 +1,6 @@
 {
 	"include" : [
+		{ "repository" : "OpenPonk/BPMN", "branch" : "master", "build-dependent" : true },
+		{ "repository" : "OpenPonk/ontouml-verifications", "branch" : "master", "build-dependent" : true }
 	]
 }
