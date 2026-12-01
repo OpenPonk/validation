@@ -80,6 +80,23 @@ OPValidationCommandsTest >> testAbstractBaseCommandsAreNotExecutable [
 ]
 
 { #category : 'tests' }
+OPValidationCommandsTest >> testConcreteCommandsAreExecutableOnlyInTheirPluginEditor [
+
+	| ownPluginContext otherPluginContext |
+	ownPluginContext := CmdSimpleToolContext for: (OPEditor on: OPTestPlugin new).
+	otherPluginContext := CmdSimpleToolContext for: (OPEditor on: OPTestSecondaryPlugin new).
+	{
+		OPTestValidateModelCommand.
+		OPTestRemoveValidationHighlightsCommand } do: [ :eachCommandClass |
+			self
+				assert: (eachCommandClass canBeExecutedInContext: ownPluginContext)
+				description: [ '{1} must be executable in an editor of its own plugin' format: { eachCommandClass name } ].
+			self
+				deny: (eachCommandClass canBeExecutedInContext: otherPluginContext)
+				description: [ '{1} must not be executable in an editor of another plugin' format: { eachCommandClass name } ] ]
+]
+
+{ #category : 'tests' }
 OPValidationCommandsTest >> testValidateAndRemoveHighlightsCommandsExecuteThroughCommanderContract [
 
 	| editor context validateCommand removeCommand firstShape |

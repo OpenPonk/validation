@@ -8,3 +8,9 @@ Class {
 	#package : 'OpenPonk-Validation-Tests',
 	#tag : 'Commands'
 }
+
+{ #category : 'testing' }
+OPTestRemoveValidationHighlightsCommand class >> canBeExecutedInEditor: anEditor [
+
+	^ anEditor plugin class = OPTestPlugin
+]

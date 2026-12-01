@@ -12,6 +12,12 @@ Class {
 	#tag : 'Commands'
 }
 
+{ #category : 'testing' }
+OPTestValidateModelCommand class >> canBeExecutedInEditor: anEditor [
+
+	^ anEditor plugin class = OPTestPlugin
+]
+
 { #category : 'accessing' }
 OPTestValidateModelCommand >> validator [
 

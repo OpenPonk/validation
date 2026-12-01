@@ -1,5 +1,7 @@
 "
 Abstract Commander 1 model command that runs a notation model validator and opens or updates the managed validation results window for the active diagram controller.
+
+Concrete notation subclasses must override the class-side canBeExecutedInEditor: to scope the command to editors of their own plugin or profile; otherwise the command is never offered in the Model menu.
 "
 Class {
 	#name : 'OPValidateModelCommand',

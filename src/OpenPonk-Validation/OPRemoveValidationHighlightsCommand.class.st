@@ -1,5 +1,7 @@
 "
 Abstract Commander 1 model command that clears transient validation highlights from the active diagram controller via the validation registry.
+
+Concrete notation subclasses must override the class-side canBeExecutedInEditor: to scope the command to editors of their own plugin or profile; otherwise the command is never offered in the Model menu.
 "
 Class {
 	#name : 'OPRemoveValidationHighlightsCommand',
