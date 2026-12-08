@@ -114,7 +114,7 @@ OPValidationCommandsTest >> testValidateAndRemoveHighlightsCommandsExecuteThroug
 		execute.
 
 	self assert: OPValidationRegistry default openGuis size equals: 1.
-	self assert: firstShape borderColor equals: Color red.
+	self assert: firstShape borderColor equals: OPDiagramTheme current errorColor.
 
 	removeCommand := OPTestRemoveValidationHighlightsCommand new.
 	self assert: removeCommand defaultMenuItemName equals: 'Remove highlights'.

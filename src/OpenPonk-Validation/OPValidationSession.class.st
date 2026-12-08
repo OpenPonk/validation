@@ -11,7 +11,8 @@ Class {
 		'results',
 		'selectedObject',
 		'callbacks',
-		'isActive'
+		'isActive',
+		'hasActiveHighlights'
 	],
 	#category : 'OpenPonk-Validation-Validation',
 	#package : 'OpenPonk-Validation',
@@ -40,6 +41,7 @@ OPValidationSession >> applyResultHighlights [
 OPValidationSession >> clearHighlights [
 
 	selectedObject := nil.
+	hasActiveHighlights := false.
 	highlighter ifNotNil: [ :activeHighlighter | activeHighlighter clearAll ].
 	self invokeCallback: #highlightsCleared
 ]
@@ -73,9 +75,15 @@ OPValidationSession >> diagramModel [
 ]
 
 { #category : 'accessing' }
+OPValidationSession >> diagramTheme [
+
+	^ diagramController diagramElement ifExists: [ :diagram | diagram diagramTheme ] else: [ OPDiagramTheme current ]
+]
+
+{ #category : 'accessing' }
 OPValidationSession >> errorHighlightColor [
 
-	^ Color red
+	^ self diagramTheme errorColor
 ]
 
 { #category : 'private' }
@@ -108,7 +116,7 @@ OPValidationSession >> highlighter [
 { #category : 'accessing' }
 OPValidationSession >> infoHighlightColor [
 
-	^ Color blue
+	^ self diagramTheme infoColor
 ]
 
 { #category : 'initialization' }
@@ -117,7 +125,8 @@ OPValidationSession >> initialize [
 	super initialize.
 	results := OPValidationResults new.
 	callbacks := IdentityDictionary new.
-	isActive := false
+	isActive := false.
+	hasActiveHighlights := false
 ]
 
 { #category : 'private' }
@@ -157,6 +166,13 @@ OPValidationSession >> onResultsUpdated: aBlock [
 ]
 
 { #category : 'private' }
+OPValidationSession >> refreshHighlightsForTheme [
+
+	hasActiveHighlights ifTrue: [ self applyResultHighlights ].
+	selectedObject ifNotNil: [ :object | self highlighter highlightStrokeOfModel: object color: self selectionHighlightColor ]
+]
+
+{ #category : 'private' }
 OPValidationSession >> restoreHighlightForObject: aModelObject [
 
 	(self highlightColorForModel: aModelObject)
@@ -175,6 +191,7 @@ OPValidationSession >> run [
 
 	selectedObject := nil.
 	results := validator validate: self diagramModel.
+	hasActiveHighlights := true.
 	self applyResultHighlights.
 	self invokeCallback: #resultsUpdated with: results.
 	^ results
@@ -194,7 +211,7 @@ OPValidationSession >> selectObject: anObjectOrNil [
 { #category : 'accessing' }
 OPValidationSession >> selectionHighlightColor [
 
-	^ Color green
+	^ self diagramTheme selectionHighlightColor
 ]
 
 { #category : 'actions' }
@@ -209,13 +226,15 @@ OPValidationSession >> start [
 OPValidationSession >> subscribeToDiagram [
 
 	diagramController workbenchAnnouncer ifNotNil: [ :workbenchAnnouncer |
-		workbenchAnnouncer weak when: OPEditorClosed send: #handleEditorClosed: to: self ]
+		workbenchAnnouncer weak when: OPEditorClosed send: #handleEditorClosed: to: self ].
+	OPDiagramTheme announcer weak when: OPThemeChanged send: #refreshHighlightsForTheme to: self
 ]
 
 { #category : 'private' }
 OPValidationSession >> unsubscribeFromDiagram [
 
-	diagramController workbenchAnnouncer ifNotNil: [ :workbenchAnnouncer | workbenchAnnouncer unsubscribe: self ]
+	diagramController workbenchAnnouncer ifNotNil: [ :workbenchAnnouncer | workbenchAnnouncer unsubscribe: self ].
+	OPDiagramTheme announcer unsubscribe: self
 ]
 
 { #category : 'accessing' }
@@ -233,5 +252,5 @@ OPValidationSession >> validator: aModelValidator [
 { #category : 'accessing' }
 OPValidationSession >> warningHighlightColor [
 
-	^ Color orange
+	^ self diagramTheme warningColor
 ]

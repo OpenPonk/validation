@@ -86,7 +86,7 @@ OPValidationSessionTest >> testEditorClosedAnnouncementClosesSessionAndClearsHig
 		onClosed: [ closedCount := closedCount + 1 ];
 		start;
 		run.
-	self assert: firstShape borderColor equals: Color red.
+	self assert: firstShape borderColor equals: session errorHighlightColor.
 	self assert: session isActive description: 'Started session must be active'.
 
 	otherEditor := OPEditor on: (OPPluginRegistry default plugins detect: [ :eachPlugin | eachPlugin isKindOf: OPTestPlugin ]).
@@ -108,6 +108,43 @@ OPValidationSessionTest >> testEditorClosedAnnouncementClosesSessionAndClearsHig
 ]
 
 { #category : 'tests' }
+OPValidationSessionTest >> testHighlightColorsMatchLightAndDarkThemesWithReadableContrast [
+
+	| lightTheme darkTheme |
+	lightTheme := OPDiagramTheme light.
+	darkTheme := OPDiagramTheme dark.
+	session := OPValidationSession diagramController: diagramController validator: OPTestDiagramModelValidator new.
+
+	OPDiagramTheme use: lightTheme during: [
+			self assert: session errorHighlightColor equals: lightTheme errorColor.
+			self assert: session warningHighlightColor equals: lightTheme warningColor.
+			self assert: session infoHighlightColor equals: lightTheme infoColor.
+			self assert: session selectionHighlightColor equals: lightTheme selectionHighlightColor ].
+
+	OPDiagramTheme use: darkTheme during: [
+			self assert: session errorHighlightColor equals: darkTheme errorColor.
+			self assert: session warningHighlightColor equals: darkTheme warningColor.
+			self assert: session infoHighlightColor equals: darkTheme infoColor.
+			self assert: session selectionHighlightColor equals: darkTheme selectionHighlightColor.
+			{
+				session errorHighlightColor.
+				session warningHighlightColor.
+				session infoHighlightColor.
+				session selectionHighlightColor } do: [ :eachColor |
+					self
+						assert: (darkTheme contrastRatioBetween: eachColor and: darkTheme canvasColor) >= 4.5
+						description: 'Dark validation highlight must have >= 4.5 contrast against canvas'.
+					self
+						assert: (darkTheme contrastRatioBetween: eachColor and: darkTheme surfaceColor) >= 4.5
+						description: 'Dark validation highlight must have >= 4.5 contrast against surface' ].
+			diagramController diagramElement
+				useDiagramTheme: lightTheme
+				during: [ self assert: session errorHighlightColor equals: lightTheme errorColor ].
+			diagramController diagramElement: OPNoShape instance.
+			self assert: session errorHighlightColor equals: darkTheme errorColor ]
+]
+
+{ #category : 'tests' }
 OPValidationSessionTest >> testRerunRestoresElementsWhoseViolationsWereFixed [
 
 	| firstShape |
@@ -118,7 +155,7 @@ OPValidationSessionTest >> testRerunRestoresElementsWhoseViolationsWereFixed [
 	session
 		start;
 		run.
-	self assert: firstShape borderColor equals: Color red.
+	self assert: firstShape borderColor equals: session errorHighlightColor.
 
 	firstEntity name: 'ValidEntity'.
 	session run.
@@ -152,9 +189,9 @@ OPValidationSessionTest >> testRunAppliesSeverityHighlightsAndPreservesOriginalC
 
 	self assert: updatedResults identicalTo: session results.
 	self assert: session results size equals: 3.
-	self assert: firstShape borderColor equals: Color red.
-	self assert: secondShape borderColor equals: Color blue.
-	self assert: relationShape color equals: Color orange.
+	self assert: firstShape borderColor equals: session errorHighlightColor.
+	self assert: secondShape borderColor equals: session infoHighlightColor.
+	self assert: relationShape color equals: session warningHighlightColor.
 
 	session clearHighlights.
 
@@ -185,16 +222,70 @@ OPValidationSessionTest >> testSelectObjectHighlightsGreenAndRestoresPreviousToS
 		run.
 
 	session selectObject: firstEntity.
-	self assert: firstShape borderColor equals: Color green.
+	self assert: firstShape borderColor equals: session selectionHighlightColor.
 
 	session selectObject: secondEntity.
-	self assert: firstShape borderColor equals: Color red.
-	self assert: secondShape borderColor equals: Color green.
+	self assert: firstShape borderColor equals: session errorHighlightColor.
+	self assert: secondShape borderColor equals: session selectionHighlightColor.
 
 	session selectObject: thirdEntity.
-	self assert: secondShape borderColor equals: Color blue.
-	self assert: thirdShape borderColor equals: Color green.
+	self assert: secondShape borderColor equals: session infoHighlightColor.
+	self assert: thirdShape borderColor equals: session selectionHighlightColor.
 
 	session selectObject: nil.
 	self assert: thirdShape borderColor equals: Color purple
+]
+
+{ #category : 'tests' }
+OPValidationSessionTest >> testThemeChangeReappliesActiveAndSelectedHighlightsAndRespectsClearedState [
+
+	| lightTheme darkTheme firstShape secondShape relationShape |
+	lightTheme := OPDiagramTheme light.
+	darkTheme := OPDiagramTheme dark.
+	firstShape := (diagramController controllerForModel: firstEntity) roassalShape.
+	secondShape := (diagramController controllerForModel: secondEntity) roassalShape.
+	relationShape := (diagramController controllerForModel: relation) roassalShape.
+	firstShape borderColor: Color black.
+	secondShape borderColor: Color darkGray.
+	relationShape color: Color gray.
+
+	session := OPValidationSession diagramController: diagramController validator: OPTestDiagramModelValidator new.
+	OPDiagramTheme use: lightTheme during: [
+			session
+				start;
+				run;
+				selectObject: firstEntity.
+			self assert: firstShape borderColor equals: lightTheme selectionHighlightColor.
+			self assert: secondShape borderColor equals: lightTheme infoColor.
+			self assert: relationShape color equals: lightTheme warningColor ].
+
+	OPDiagramTheme use: darkTheme during: [
+			OPDiagramTheme announcer announce: (OPThemeChanged theme: darkTheme).
+			self assert: firstShape borderColor equals: darkTheme selectionHighlightColor.
+			self assert: secondShape borderColor equals: darkTheme infoColor.
+			self assert: relationShape color equals: darkTheme warningColor ].
+
+	session clearHighlights.
+	self assert: firstShape borderColor equals: Color black.
+	self assert: secondShape borderColor equals: Color darkGray.
+	self assert: relationShape color equals: Color gray.
+
+	OPDiagramTheme use: lightTheme during: [
+			OPDiagramTheme announcer announce: (OPThemeChanged theme: lightTheme).
+			self assert: firstShape borderColor equals: Color black.
+			self assert: secondShape borderColor equals: Color darkGray.
+			self assert: relationShape color equals: Color gray.
+			session selectObject: firstEntity.
+			self assert: firstShape borderColor equals: lightTheme selectionHighlightColor ].
+
+	OPDiagramTheme use: darkTheme during: [
+			OPDiagramTheme announcer announce: (OPThemeChanged theme: darkTheme).
+			self assert: firstShape borderColor equals: darkTheme selectionHighlightColor.
+			self assert: secondShape borderColor equals: Color darkGray.
+			self assert: relationShape color equals: Color gray ].
+
+	session close.
+	self
+		deny: (OPDiagramTheme announcer subscriptions subscriptions anySatisfy: [ :sub | sub subscriber == session ])
+		description: 'Closing validation session must unsubscribe from OPThemeChanged'
 ]

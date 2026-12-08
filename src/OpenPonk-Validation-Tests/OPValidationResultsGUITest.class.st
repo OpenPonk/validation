@@ -128,7 +128,7 @@ OPValidationResultsGUITest >> testOpenDisplaysResultsSummaryAndHighlightsDiagram
 	self assert: gui isOpen description: 'Validation GUI window should be open'.
 	self assert: gui window title equals: 'Custom Validation - GUI Root'.
 	self assert: gui resultsTable items size equals: 3.
-	self assert: firstShape borderColor equals: Color red.
+	self assert: firstShape borderColor equals: OPDiagramTheme current errorColor.
 	self assert: gui summaryLabel label equals: '3 messages (1 error, 1 warning, 1 info)'
 ]
 
@@ -174,7 +174,7 @@ OPValidationResultsGUITest >> testRowSelectionHighlightsAndWindowCloseRestoresOr
 	errorMessage := gui resultsTable items detect: #isError.
 
 	gui resultsTable selectItem: errorMessage.
-	self assert: firstShape borderColor equals: Color green.
+	self assert: firstShape borderColor equals: OPDiagramTheme current selectionHighlightColor.
 
 	gui close.
 	self deny: gui isOpen description: 'Closing GUI must close its window'.
@@ -215,4 +215,48 @@ OPValidationResultsGUITest >> testSeverityFilterRerunAndClearHighlightsButtons [
 	gui rerunButton click.
 	self assert: gui resultsTable items size equals: 2.
 	self assert: firstShape borderColor equals: Color black
+]
+
+{ #category : 'tests' }
+OPValidationResultsGUITest >> testThemeChangeRefreshesRerunIconAndHighlightsAndUnsubscribesOnClose [
+
+	| lightTheme darkTheme customApp iconProvider currentIcon lightIcon darkIcon gui firstShape errorMessage |
+	lightTheme := OPDiagramTheme light.
+	darkTheme := OPDiagramTheme dark.
+	lightIcon := Form extent: 16 @ 16 depth: 32.
+	lightIcon fillColor: Color red.
+	darkIcon := Form extent: 16 @ 16 depth: 32.
+	darkIcon fillColor: Color cyan.
+	currentIcon := lightIcon.
+	gui := nil.
+	errorMessage := nil.
+	iconProvider := Mock new.
+	(iconProvider stub iconNamed: #smallUpdate) will: [ currentIcon ].
+	customApp := OPApplication new.
+	customApp instVarNamed: #iconProvider put: iconProvider.
+	diagramController editor: nil.
+	firstShape := (diagramController controllerForModel: firstEntity) roassalShape.
+	firstShape borderColor: Color black.
+
+	OPApplication use: customApp during: [
+			OPDiagramTheme use: lightTheme during: [
+					gui := OPValidationResultsGUI openForDiagramController: diagramController validator: OPTestDiagramModelValidator new.
+					self assert: gui application identicalTo: customApp.
+					self assert: gui rerunButton icon identicalTo: lightIcon.
+					self assert: firstShape borderColor equals: lightTheme errorColor.
+					errorMessage := gui resultsTable items detect: #isError.
+					gui resultsTable selectItem: errorMessage.
+					self assert: firstShape borderColor equals: lightTheme selectionHighlightColor ].
+
+			currentIcon := darkIcon.
+			OPDiagramTheme use: darkTheme during: [
+					OPDiagramTheme announcer announce: (OPThemeChanged theme: darkTheme).
+					self assert: gui rerunButton icon identicalTo: darkIcon.
+					self assert: gui resultsTable selectedItem identicalTo: errorMessage.
+					self assert: firstShape borderColor equals: darkTheme selectionHighlightColor ].
+
+			gui close.
+			self
+				deny: (OPDiagramTheme announcer subscriptions subscriptions anySatisfy: [ :sub | sub subscriber == gui ])
+				description: 'Closing validation GUI must unsubscribe from OPThemeChanged' ]
 ]

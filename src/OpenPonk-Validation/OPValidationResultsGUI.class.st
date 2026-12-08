@@ -23,7 +23,9 @@ Class {
 { #category : 'instance creation' }
 OPValidationResultsGUI class >> newForDiagramController: aDiagramController validator: aValidator [
 
-	^ self new
+	| targetApplication |
+	targetApplication := aDiagramController editor ifNotNil: [ :editor | editor application ] ifNil: [ OPApplication current ].
+	^ (self newApplication: targetApplication)
 		  openWithDiagramController: aDiagramController validator: aValidator;
 		  yourself
 ]
@@ -75,6 +77,7 @@ OPValidationResultsGUI >> close [
 OPValidationResultsGUI >> closed [
 
 	| activeSession |
+	OPDiagramTheme announcer unsubscribe: self.
 	self class registry unregister: self.
 	activeSession := session.
 	session := nil.
@@ -172,8 +175,12 @@ OPValidationResultsGUI >> initializePresenters [
 OPValidationResultsGUI >> initializeWindow: aWindow [
 
 	super initializeWindow: aWindow.
-	aWindow initialExtent: 760 @ 420.
-	aWindow title: self windowTitle
+	OPDiagramTheme announcer unsubscribe: self.
+	OPDiagramTheme announcer when: OPThemeChanged send: #refreshTheme to: self.
+	aWindow
+		initialExtent: 760 @ 420;
+		title: self windowTitle;
+		whenClosedDo: [ self closed ]
 ]
 
 { #category : 'windows' }
@@ -186,15 +193,13 @@ OPValidationResultsGUI >> isOpen [
 OPValidationResultsGUI >> open [
 
 	self isOpen ifTrue: [ ^ self takeKeyboardFocus ].
-	super open.
-	self window whenClosedDo: [ self closed ]
+	super open
 ]
 
 { #category : 'initialization' }
 OPValidationResultsGUI >> openWithDiagramController: aDiagramController validator: aValidator [
 
 	diagramController := aDiagramController.
-	aDiagramController editor ifNotNil: [ :editor | self application: editor application ].
 	session := OPValidationSession diagramController: aDiagramController validator: aValidator.
 	session
 		onResultsUpdated: [ :newResults | self handleResultsUpdated: newResults ];
@@ -233,6 +238,13 @@ OPValidationResultsGUI >> refreshTableItems [
 		                    ifTrue: [ activeResults messages ]
 		                    ifFalse: [ activeResults messagesWithSeverity: selectedSeverity ].
 	resultsTable items: filteredMessages
+]
+
+{ #category : 'updating' }
+OPValidationResultsGUI >> refreshTheme [
+
+	rerunButton icon: (self iconNamed: #smallUpdate).
+	resultsTable refresh
 ]
 
 { #category : 'accessing' }
