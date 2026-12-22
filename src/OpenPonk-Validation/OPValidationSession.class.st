@@ -12,7 +12,8 @@ Class {
 		'selectedObject',
 		'callbacks',
 		'isActive',
-		'hasActiveHighlights'
+		'hasActiveHighlights',
+		'selectionHighlighter'
 	],
 	#category : 'OpenPonk-Validation-Validation',
 	#package : 'OpenPonk-Validation',
@@ -34,7 +35,7 @@ OPValidationSession >> applyResultHighlights [
 	self highlighter replaceHighlightsDuring: [
 			diagramController controllers do: [ :eachController |
 					(self highlightColorForModel: eachController model) ifNotNil: [ :color |
-						self highlighter highlightStrokeOfController: eachController color: color ] ] ]
+						self highlighter highlightStrokeOfModel: eachController model color: color ] ] ]
 ]
 
 { #category : 'actions' }
@@ -42,6 +43,7 @@ OPValidationSession >> clearHighlights [
 
 	selectedObject := nil.
 	hasActiveHighlights := false.
+	selectionHighlighter ifNotNil: [ :activeSelectionHighlighter | activeSelectionHighlighter clearAll ].
 	highlighter ifNotNil: [ :activeHighlighter | activeHighlighter clearAll ].
 	self invokeCallback: #highlightsCleared
 ]
@@ -110,7 +112,11 @@ OPValidationSession >> highlightColorForSeverity: aSeveritySymbol [
 { #category : 'accessing' }
 OPValidationSession >> highlighter [
 
-	^ highlighter ifNil: [ highlighter := OPDiagramHighlighter on: diagramController ]
+	^ highlighter ifNil: [
+			  highlighter := OPDiagramHighlighter
+				                 on: diagramController
+				                 layer: #validationSeverity
+				                 priority: OPDiagramHighlighter validationSeverityPriority ]
 ]
 
 { #category : 'accessing' }
@@ -169,15 +175,8 @@ OPValidationSession >> onResultsUpdated: aBlock [
 OPValidationSession >> refreshHighlightsForTheme [
 
 	hasActiveHighlights ifTrue: [ self applyResultHighlights ].
-	selectedObject ifNotNil: [ :object | self highlighter highlightStrokeOfModel: object color: self selectionHighlightColor ]
-]
-
-{ #category : 'private' }
-OPValidationSession >> restoreHighlightForObject: aModelObject [
-
-	(self highlightColorForModel: aModelObject)
-		ifNil: [ self highlighter restoreModel: aModelObject ]
-		ifNotNil: [ :color | self highlighter highlightStrokeOfModel: aModelObject color: color ]
+	selectedObject ifNotNil: [ :object |
+		self selectionHighlighter highlightStrokeOfModel: object color: self selectionHighlightColor ]
 ]
 
 { #category : 'accessing' }
@@ -190,6 +189,7 @@ OPValidationSession >> results [
 OPValidationSession >> run [
 
 	selectedObject := nil.
+	selectionHighlighter ifNotNil: [ :activeSelectionHighlighter | activeSelectionHighlighter clearAll ].
 	results := validator validate: self diagramModel.
 	hasActiveHighlights := true.
 	self applyResultHighlights.
@@ -200,18 +200,26 @@ OPValidationSession >> run [
 { #category : 'actions' }
 OPValidationSession >> selectObject: anObjectOrNil [
 
-	| previousObject |
-	previousObject := selectedObject.
-	previousObject = anObjectOrNil ifTrue: [ ^ self ].
+	selectedObject = anObjectOrNil ifTrue: [ ^ self ].
 	selectedObject := anObjectOrNil.
-	previousObject ifNotNil: [ self restoreHighlightForObject: previousObject ].
-	anObjectOrNil ifNotNil: [ self highlighter highlightStrokeOfModel: anObjectOrNil color: self selectionHighlightColor ]
+	self selectionHighlighter replaceHighlightsDuring: [
+		anObjectOrNil ifNotNil: [ self selectionHighlighter highlightStrokeOfModel: anObjectOrNil color: self selectionHighlightColor ] ]
 ]
 
 { #category : 'accessing' }
 OPValidationSession >> selectionHighlightColor [
 
 	^ self diagramTheme selectionHighlightColor
+]
+
+{ #category : 'accessing' }
+OPValidationSession >> selectionHighlighter [
+
+	^ selectionHighlighter ifNil: [
+			  selectionHighlighter := OPDiagramHighlighter
+				                          on: diagramController
+				                          layer: #validationSelection
+				                          priority: OPDiagramHighlighter validationSelectionPriority ]
 ]
 
 { #category : 'actions' }

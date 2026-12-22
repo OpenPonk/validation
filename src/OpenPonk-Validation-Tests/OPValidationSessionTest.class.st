@@ -289,3 +289,53 @@ OPValidationSessionTest >> testThemeChangeReappliesActiveAndSelectedHighlightsAn
 		deny: (OPDiagramTheme announcer subscriptions subscriptions anySatisfy: [ :sub | sub subscriber == session ])
 		description: 'Closing validation session must unsubscribe from OPThemeChanged'
 ]
+
+{ #category : 'tests' }
+OPValidationSessionTest >> testValidationSeverityAndSelectionLayersYieldToHigherPriorityLayers [
+
+	| firstShape searchHighlighter simulationHighlighter |
+	firstShape := (diagramController controllerForModel: firstEntity) roassalShape.
+	firstShape borderColor: Color black.
+	firstShape borderWidth: 1.
+
+	session := OPValidationSession diagramController: diagramController validator: OPTestDiagramModelValidator new.
+	session
+		start;
+		run.
+	self assert: session highlighter priority equals: OPDiagramHighlighter validationSeverityPriority.
+	self assert: firstShape borderColor equals: session errorHighlightColor.
+
+	searchHighlighter := OPDiagramHighlighter on: diagramController.
+	searchHighlighter highlightStrokeOfModel: firstEntity color: Color orange width: 2.
+	self assert: firstShape borderColor equals: Color orange.
+
+	simulationHighlighter := OPDiagramHighlighter
+		                         on: diagramController
+		                         layer: #simulationState
+		                         priority: OPDiagramHighlighter simulationStatePriority.
+	simulationHighlighter highlightStrokeOfModel: firstEntity color: Color green width: 3.
+	self assert: firstShape borderColor equals: Color green.
+	self assert: firstShape border width equals: 3.
+
+	"Selecting the row in validation must stay underneath active search and simulation highlights"
+	session selectObject: firstEntity.
+	self assert: firstShape borderColor equals: Color green.
+
+	simulationHighlighter clearAll.
+	self assert: firstShape borderColor equals: Color orange.
+	self assert: firstShape border width equals: 2.
+
+	"Clearing search reveals the active validation selection layer"
+	searchHighlighter clearAll.
+	self assert: firstShape borderColor equals: session selectionHighlightColor.
+	self assert: firstShape border width equals: 1.
+
+	"Deselecting in validation reveals the underlying validation severity layer"
+	session selectObject: nil.
+	self assert: firstShape borderColor equals: session errorHighlightColor.
+
+	"Re-running validation clears any previous validation selection layer"
+	session selectObject: secondEntity.
+	session run.
+	self assert: (diagramController controllerForModel: secondEntity) roassalShape borderColor equals: session infoHighlightColor
+]
