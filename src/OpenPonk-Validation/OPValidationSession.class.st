@@ -459,7 +459,9 @@ OPValidationSession >> recordValidationDuration: elapsedMilliseconds [
 	elapsedMilliseconds > self hardSlowRunThresholdMilliseconds ifTrue: [
 			self pauseAutoRefreshWithReason: 'Auto-refresh paused (validation took over 500 ms)'.
 			^ self ].
-	elapsedMilliseconds > self slowRunThresholdMilliseconds ifFalse: [ ^ self ].
+	elapsedMilliseconds > self slowRunThresholdMilliseconds ifFalse: [
+			slowRunCount := 0.
+			^ self ].
 	slowRunCount := slowRunCount + 1.
 	slowRunCount >= self slowRunLimit ifTrue: [ self pauseAutoRefreshWithReason: 'Auto-refresh paused (slow validation)' ]
 ]
@@ -629,9 +631,14 @@ OPValidationSession >> validator [
 { #category : 'accessing' }
 OPValidationSession >> validator: aModelValidator [
 
+	| wasAutoPaused |
+	wasAutoPaused := autoRefreshPausedReason isNotNil.
 	validator := aModelValidator.
 	slowRunCount := 0.
-	autoRefreshPausedReason := nil
+	autoRefreshPausedReason := nil.
+	wasAutoPaused ifFalse: [ ^ self ].
+	autoRefreshEnabled := true.
+	self invokeCallback: #autoRefreshChanged with: true
 ]
 
 { #category : 'accessing' }

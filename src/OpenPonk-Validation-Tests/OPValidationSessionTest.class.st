@@ -340,6 +340,51 @@ OPValidationSessionTest >> testEditorClosedAnnouncementClosesSessionAndClearsHig
 ]
 
 { #category : 'tests' }
+OPValidationSessionTest >> testFastRunResetsSlowRunCountAndValidatorSwitchReenablesAutoPausedRefresh [
+
+	| durations autoRefreshStates |
+	durations := OrderedCollection withAll: #( 150 5 5 150 5 150 ).
+	autoRefreshStates := OrderedCollection new.
+
+	session := OPValidationSession diagramController: diagramController validator: OPTestDiagramModelValidator new.
+	session
+		durationMeasurer: [ :aBlock |
+				aBlock value.
+				durations removeFirst ];
+		autoRefreshScheduler: [ :delayMilliseconds :actionBlock |
+				actionBlock value.
+				nil ];
+		onAutoRefreshChanged: [ :isEnabled | autoRefreshStates add: isEnabled ];
+		start.
+
+	6 timesRepeat: [ session run ].
+	self
+		assert: session autoRefreshEnabled
+		description: 'Fast runs between isolated slow runs must reset slowRunCount and keep auto-refresh enabled'.
+	self assertEmpty: autoRefreshStates.
+
+	"Three consecutive slow runs must auto-pause auto-refresh"
+	durations addAll: #( 150 150 150 ).
+	3 timesRepeat: [ session run ].
+	self deny: session autoRefreshEnabled description: 'Three consecutive slow runs must auto-pause auto-refresh'.
+	self deny: session autoRefreshPausedReason identicalTo: nil.
+	self assert: autoRefreshStates equals: (OrderedCollection with: false).
+
+	"Switching validator after an auto-pause must re-enable auto-refresh"
+	session validator: OPTestDiagramModelValidator new.
+	self
+		assert: session autoRefreshEnabled
+		description: 'Switching validator must re-enable auto-refresh when previously auto-paused by a slow validator'.
+	self assert: session autoRefreshPausedReason identicalTo: nil.
+	self assert: autoRefreshStates equals: (OrderedCollection with: false with: true).
+
+	"Manual user disable must remain disabled across validator switches"
+	session autoRefreshEnabled: false.
+	session validator: OPTestDiagramModelValidator new.
+	self deny: session autoRefreshEnabled description: 'Switching validator must preserve manual user opt-out of auto-refresh'
+]
+
+{ #category : 'tests' }
 OPValidationSessionTest >> testHiddenBeforeRunElementReceivesHighlightWhenLaterShown [
 
 	| undoManager shownShape |
