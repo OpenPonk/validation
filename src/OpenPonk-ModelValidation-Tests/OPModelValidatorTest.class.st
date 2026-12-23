@@ -73,6 +73,28 @@ OPModelValidatorTest >> testDisabledRulesAreSkippedUsingInjectedSettings [
 ]
 
 { #category : 'tests' }
+OPModelValidatorTest >> testLiveObjectsIncludesRootOnlyWhenValidatesModelRootIsEnabled [
+
+	| model firstElement secondElement validator liveWithRoot liveWithoutRoot |
+	model := OPTestValidationModel new.
+	firstElement := model addElement: (OPTestValidationElement new name: 'First').
+	secondElement := model addElement: (OPTestValidationElement new name: 'Second').
+	validator := OPTestModelValidator new.
+
+	liveWithRoot := validator liveObjectsIn: model.
+	self assertCollection: liveWithRoot hasSameElements: {
+			model.
+			firstElement.
+			secondElement }.
+
+	validator validatesModelRoot: false.
+	liveWithoutRoot := validator liveObjectsIn: model.
+	self assertCollection: liveWithoutRoot hasSameElements: {
+			firstElement.
+			secondElement }
+]
+
+{ #category : 'tests' }
 OPModelValidatorTest >> testModelRootIsNotValidatedTwiceWhenIncludedInValidatedObjects [
 
 	| model validator results |

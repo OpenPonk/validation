@@ -80,6 +80,70 @@ OPValidationResultsGUITest >> tearDown [
 ]
 
 { #category : 'tests' }
+OPValidationResultsGUITest >> testAutoRefreshCheckboxToggleStaleBannerAndManualRerun [
+
+	| gui undoManager firstViewModel |
+	gui := OPValidationResultsGUI openForDiagramController: diagramController validator: OPTestDiagramModelValidator new.
+	self assert: gui autoRefreshCheckBox state description: 'Auto-refresh checkbox must be checked by default'.
+	self deny: gui statusBannerLabel isVisible description: 'Status banner must stay hidden when results are fresh'.
+
+	gui autoRefreshCheckBox state: false.
+	self deny: gui session autoRefreshEnabled description: 'Unchecking Auto-refresh must disable session auto-refresh'.
+
+	undoManager := diagramController undoManager.
+	firstViewModel := diagramController viewModelRegistry viewModelFor: firstEntity.
+	undoManager inTransactionLabeled: 'Fix entity name' do: [
+			undoManager execute: (OPPropertyChangeCommand
+					 viewModel: firstViewModel
+					 selector: #name
+					 oldValue: 'ErrorEntity'
+					 newValue: 'FixedEntity') ].
+
+	self assert: gui statusBannerLabel isVisible description: 'Stale results with Auto-refresh off must show status banner'.
+	self assert: gui resultsTable items size equals: 3.
+
+	gui rerunButton click.
+	self deny: gui statusBannerLabel isVisible description: 'Manual Re-run must clear stale status banner'.
+	self assert: gui resultsTable items size equals: 2
+]
+
+{ #category : 'tests' }
+OPValidationResultsGUITest >> testAutoRefreshUpdatesTableWindowTitlePreservesSelectionAndHandlesSlowRunPause [
+
+	| gui undoManager rootViewModel secondMessage syntheticPrevious |
+	gui := OPValidationResultsGUI openForDiagramController: diagramController validator: OPTestDiagramModelValidator new.
+	gui session
+		autoRefreshScheduler: [ :delayMilliseconds :actionBlock |
+				actionBlock value.
+				nil ];
+		durationMeasurer: [ :aBlock |
+				aBlock value.
+				550 ].
+
+	secondMessage := gui resultsTable items detect: #isInfo.
+	gui resultsTable selectItem: secondMessage.
+
+	undoManager := diagramController undoManager.
+	rootViewModel := diagramController viewModelRegistry viewModelFor: rootModel.
+	undoManager inTransactionLabeled: 'Rename root model' do: [
+			undoManager execute: (OPPropertyChangeCommand
+					 viewModel: rootViewModel
+					 selector: #name
+					 oldValue: 'GUI Root'
+					 newValue: 'Renamed Root') ].
+
+	self assert: gui window title equals: 'Validation Results - Renamed Root'.
+	self assert: gui resultsTable selectedItem equals: secondMessage.
+	self deny: gui autoRefreshCheckBox state description: 'Run exceeding 500 ms must automatically uncheck Auto-refresh'.
+	self assert: gui statusBannerLabel isVisible description: 'Auto-paused slow validation must show status banner'.
+
+	"When previous exact message is replaced by another diagnostic for the same object, table selection falls back to it"
+	syntheticPrevious := OPValidationWarning for: secondEntity rule: nil text: 'Replaced diagnostic'.
+	gui refreshTableItemsPreservingSelection: syntheticPrevious.
+	self assert: gui resultsTable selectedItem equals: secondMessage
+]
+
+{ #category : 'tests' }
 OPValidationResultsGUITest >> testClosingEditorClosesValidationWindow [
 
 	| gui |
@@ -112,6 +176,38 @@ OPValidationResultsGUITest >> testEmptyResultsAndUnnamedModelTitleAndIdempotentO
 
 	gui open.
 	self assert: gui isOpen description: 'Re-opening an already open validation GUI should keep it open'
+]
+
+{ #category : 'tests' }
+OPValidationResultsGUITest >> testHideAndShowTogglesOffDiagramSuffixAndDeleteRemovesGhostRow [
+
+	| gui undoManager errorMessage |
+	gui := OPValidationResultsGUI openForDiagramController: diagramController validator: OPTestDiagramModelValidator new.
+	gui session autoRefreshScheduler: [ :delayMilliseconds :actionBlock | nil ].
+	errorMessage := gui resultsTable items detect: #isError.
+	gui resultsTable selectItem: errorMessage.
+
+	self assert: (gui objectDisplayNameFor: errorMessage) equals: firstEntity asString.
+
+	undoManager := diagramController undoManager.
+	undoManager
+		inTransactionLabeled: 'Hide first entity'
+		do: [ undoManager execute: (OPHideDiagramElementCommand model: firstEntity diagramController: diagramController) ].
+
+	self assert: gui resultsTable items size equals: 3.
+	self assert: (gui objectDisplayNameFor: errorMessage) equals: firstEntity asString , ' (off-diagram)'.
+	self deny: gui statusBannerLabel isVisible description: 'Hiding an element must not show stale banner'.
+
+	undoManager undo.
+	self assert: (gui objectDisplayNameFor: errorMessage) equals: firstEntity asString.
+
+	undoManager
+		inTransactionLabeled: 'Delete first entity'
+		do: [
+		undoManager execute: (OPRemoveModelElementCommand model: firstEntity projectController: diagramController projectController) ].
+
+	self assert: gui resultsTable items size equals: 1.
+	self assert: gui resultsTable selectedItem isNil description: 'Deleting the selected row target must clear table selection'
 ]
 
 { #category : 'tests' }
@@ -215,6 +311,60 @@ OPValidationResultsGUITest >> testSeverityFilterRerunAndClearHighlightsButtons [
 	gui rerunButton click.
 	self assert: gui resultsTable items size equals: 2.
 	self assert: firstShape borderColor equals: Color black
+]
+
+{ #category : 'tests' }
+OPValidationResultsGUITest >> testStatusBannerShowsRefreshingPausedAndOutdatedStatesAndSelectionFallback [
+
+	| gui undoManager firstViewModel scheduledAction |
+	scheduledAction := nil.
+	gui := OPValidationResultsGUI openForDiagramController: diagramController validator: OPTestDiagramModelValidator new.
+	gui session
+		autoRefreshScheduler: [ :delayMilliseconds :actionBlock |
+				scheduledAction := actionBlock.
+				nil ];
+		durationMeasurer: [ :aBlock |
+				aBlock value.
+				550 ].
+
+	undoManager := diagramController undoManager.
+	firstViewModel := diagramController viewModelRegistry viewModelFor: firstEntity.
+
+	"During pending auto-refresh window, banner displays refreshing state"
+	undoManager inTransactionLabeled: 'Edit 1' do: [
+			undoManager execute: (OPPropertyChangeCommand
+					 viewModel: firstViewModel
+					 selector: #name
+					 oldValue: 'ErrorEntity'
+					 newValue: 'RenamedOne') ].
+	self assert: gui statusBannerLabel isVisible description: 'Pending auto-refresh must display status banner'.
+	self assert: gui statusBannerLabel label equals: 'Model changed — refreshing...'.
+
+	"Complete slow run (>500 ms) -> pauses auto-refresh and keeps paused banner visible"
+	scheduledAction value.
+	self deny: gui autoRefreshCheckBox state description: 'Slow run > 500 ms must uncheck Auto-refresh'.
+	self assert: gui statusBannerLabel isVisible description: 'Paused auto-refresh must display status banner'.
+	self
+		assert: (gui statusBannerLabel label includesSubstring: 'Auto-refresh paused')
+		description: 'Banner must explain why Auto-refresh paused'.
+
+	"Subsequent edit while auto-paused updates banner to mention model change and Re-run"
+	undoManager undo.
+	self
+		assert: (gui statusBannerLabel label includesSubstring: 'model changed, click Re-run')
+		description: 'Banner must notify user of model changes while auto-refresh is paused'.
+
+	"Severity filter hiding currently selected item unselects table cleanly"
+	gui resultsTable selectItem: (gui resultsTable items detect: #isWarning).
+	gui severityFilter selectItem: 'Info'.
+	self assert: gui resultsTable selectedItem isNil description: 'Filtering out the selected row must unselect table'.
+
+	"Re-enabling Auto-refresh while stale runs validation immediately"
+	gui session durationMeasurer: [ :aBlock |
+			aBlock value.
+			1 ].
+	gui autoRefreshCheckBox state: true.
+	self deny: gui statusBannerLabel isVisible description: 'Re-enabling Auto-refresh must clear banner after refresh'
 ]
 
 { #category : 'tests' }

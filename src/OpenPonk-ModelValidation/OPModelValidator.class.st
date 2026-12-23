@@ -43,6 +43,15 @@ OPModelValidator >> enabledRules [
 ]
 
 { #category : 'accessing' }
+OPModelValidator >> liveObjectsIn: aModel [
+
+	| liveObjects |
+	liveObjects := IdentitySet withAll: (self validatedObjectsIn: aModel).
+	self validatesModelRoot ifTrue: [ liveObjects add: aModel ].
+	^ liveObjects
+]
+
+{ #category : 'accessing' }
 OPModelValidator >> modelContextFor: aModel [
 
 	^ aModel

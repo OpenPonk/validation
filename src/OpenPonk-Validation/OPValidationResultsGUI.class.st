@@ -13,7 +13,11 @@ Class {
 		'clearHighlightsButton',
 		'resultsTable',
 		'documentationLink',
-		'hasDocumentationColumn'
+		'hasDocumentationColumn',
+		'autoRefreshCheckBox',
+		'statusBannerLabel',
+		'updatingAutoRefreshCheckBox',
+		'updatingTableSelection'
 	],
 	#category : 'OpenPonk-Validation-Validation',
 	#package : 'OpenPonk-Validation',
@@ -55,6 +59,12 @@ OPValidationResultsGUI >> activate [
 	self withWindowDo: [ :aWindow | aWindow window ifNotNil: [ :morph | morph activate ] ]
 ]
 
+{ #category : 'accessing' }
+OPValidationResultsGUI >> autoRefreshCheckBox [
+
+	^ autoRefreshCheckBox
+]
+
 { #category : 'actions' }
 OPValidationResultsGUI >> clearHighlights [
 
@@ -94,10 +104,12 @@ OPValidationResultsGUI >> defaultLayout [
 				   spacing: 6;
 				   add: severityFilter width: 95;
 				   add: summaryLabel;
+				   add: autoRefreshCheckBox expand: false;
 				   add: rerunButton expand: false;
 				   add: clearHighlightsButton expand: false;
 				   yourself)
 		  expand: false;
+		  add: statusBannerLabel expand: false;
 		  add: resultsTable;
 		  add: documentationLink expand: false;
 		  yourself
@@ -110,19 +122,40 @@ OPValidationResultsGUI >> documentationLink [
 ]
 
 { #category : 'private - updating' }
+OPValidationResultsGUI >> handleAutoRefreshChanged: aBoolean [
+
+	updatingAutoRefreshCheckBox := true.
+	[ autoRefreshCheckBox state = aBoolean ifFalse: [ autoRefreshCheckBox state: aBoolean ] ] ensure: [
+		updatingAutoRefreshCheckBox := false ].
+	self updateStatusBanner
+]
+
+{ #category : 'private - updating' }
+OPValidationResultsGUI >> handleAutoRefreshToggled: aBoolean [
+
+	(session isNil or: [ updatingAutoRefreshCheckBox ]) ifTrue: [ ^ self ].
+	session autoRefreshEnabled: aBoolean
+]
+
+{ #category : 'private - updating' }
 OPValidationResultsGUI >> handleHighlightsCleared [
 
-	resultsTable unselectAll
+	updatingTableSelection := true.
+	[ resultsTable unselectAll ] ensure: [ updatingTableSelection := false ]
 ]
 
 { #category : 'private - updating' }
 OPValidationResultsGUI >> handleResultsUpdated: aValidationResults [
 
-	| needsDocColumn |
+	| needsDocColumn previousMessage |
+	previousMessage := resultsTable selectedItem.
 	needsDocColumn := aValidationResults messages anySatisfy: [ :eachMessage | eachMessage documentationReference isNotEmpty ].
 	needsDocColumn = hasDocumentationColumn ifFalse: [ self rebuildTableColumnsWithDocumentation: needsDocColumn ].
-	self updateSummaryLabelFor: aValidationResults.
-	self refreshTableItems
+	self
+		updateWindowTitle;
+		updateSummaryLabelFor: aValidationResults;
+		updateStatusBanner;
+		refreshTableItemsPreservingSelection: previousMessage
 ]
 
 { #category : 'private - updating' }
@@ -136,9 +169,15 @@ OPValidationResultsGUI >> handleSessionClosed [
 OPValidationResultsGUI >> handleTableSelectionChanged: aSelection [
 
 	| selectedMessage |
-	session ifNil: [ ^ self ].
+	(session isNil or: [ updatingTableSelection ]) ifTrue: [ ^ self ].
 	selectedMessage := aSelection selectedItem.
 	session selectObject: (selectedMessage ifNotNil: [ :message | message objectReference ])
+]
+
+{ #category : 'private - updating' }
+OPValidationResultsGUI >> handleVisibilityChanged [
+
+	resultsTable refresh
 ]
 
 { #category : 'initialization' }
@@ -146,12 +185,19 @@ OPValidationResultsGUI >> initializePresenters [
 
 	super initializePresenters.
 	hasDocumentationColumn := false.
+	updatingAutoRefreshCheckBox := false.
+	updatingTableSelection := false.
 	severityFilter := self newDropList
 		                  items: #( 'All' 'Error' 'Warning' 'Info' );
 		                  selectItem: 'All';
 		                  whenSelectedItemChangedDo: [ :selectedSeverity | self refreshTableItems ];
 		                  yourself.
 	summaryLabel := self newLabel.
+	autoRefreshCheckBox := self newCheckBox
+		                       label: 'Auto-refresh';
+		                       state: true;
+		                       whenChangedDo: [ :isChecked | self handleAutoRefreshToggled: isChecked ];
+		                       yourself.
 	rerunButton := self newButton
 		               label: 'Re-run';
 		               icon: (self iconNamed: #smallUpdate);
@@ -161,6 +207,9 @@ OPValidationResultsGUI >> initializePresenters [
 		                         label: 'Clear highlights';
 		                         action: [ self clearHighlights ];
 		                         yourself.
+	statusBannerLabel := self newLabel
+		                     hide;
+		                     yourself.
 	resultsTable := self newTable
 		                beResizable;
 		                whenSelectionChangedDo: [ :selection | self handleTableSelectionChanged: selection ];
@@ -189,6 +238,16 @@ OPValidationResultsGUI >> isOpen [
 	^ self hasWindow and: [ self window isOpen ]
 ]
 
+{ #category : 'accessing' }
+OPValidationResultsGUI >> objectDisplayNameFor: aValidationMessage [
+
+	| baseName |
+	baseName := aValidationMessage objectDisplayName.
+	(session isNotNil and: [ session isObjectOffDiagram: aValidationMessage objectReference ]) ifTrue: [
+		^ baseName , ' (off-diagram)' ].
+	^ baseName
+]
+
 { #category : 'showing' }
 OPValidationResultsGUI >> open [
 
@@ -203,6 +262,10 @@ OPValidationResultsGUI >> openWithDiagramController: aDiagramController validato
 	session := OPValidationSession diagramController: aDiagramController validator: aValidator.
 	session
 		onResultsUpdated: [ :newResults | self handleResultsUpdated: newResults ];
+		onResultsPruned: [ :prunedResults | self handleResultsUpdated: prunedResults ];
+		onStaleStateChanged: [ :isStale | self updateStatusBanner ];
+		onAutoRefreshChanged: [ :isEnabled | self handleAutoRefreshChanged: isEnabled ];
+		onVisibilityChanged: [ self handleVisibilityChanged ];
 		onHighlightsCleared: [ self handleHighlightsCleared ];
 		onClosed: [ self handleSessionClosed ];
 		start.
@@ -220,7 +283,7 @@ OPValidationResultsGUI >> rebuildTableColumnsWithDocumentation: aBoolean [
 			           ((SpStringTableColumn title: 'Severity' evaluated: #severity)
 				            width: 70;
 				            yourself).
-			           (SpStringTableColumn title: 'Object' evaluated: #objectDisplayName).
+			           (SpStringTableColumn title: 'Object' evaluated: [ :eachMessage | self objectDisplayNameFor: eachMessage ]).
 			           (SpStringTableColumn title: 'Reason' evaluated: #messageText) }.
 	aBoolean ifTrue: [
 		columns add: (SpLinkTableColumn title: 'Documentation' evaluated: #documentationReference url: #documentationReference) ].
@@ -230,6 +293,12 @@ OPValidationResultsGUI >> rebuildTableColumnsWithDocumentation: aBoolean [
 { #category : 'private - updating' }
 OPValidationResultsGUI >> refreshTableItems [
 
+	self refreshTableItemsPreservingSelection: resultsTable selectedItem
+]
+
+{ #category : 'private - updating' }
+OPValidationResultsGUI >> refreshTableItemsPreservingSelection: aPreviousMessage [
+
 	| activeResults selectedSeverity filteredMessages |
 	session ifNil: [ ^ self ].
 	activeResults := session results.
@@ -237,7 +306,10 @@ OPValidationResultsGUI >> refreshTableItems [
 	filteredMessages := (selectedSeverity isNil or: [ selectedSeverity = 'All' ])
 		                    ifTrue: [ activeResults messages ]
 		                    ifFalse: [ activeResults messagesWithSeverity: selectedSeverity ].
-	resultsTable items: filteredMessages
+	updatingTableSelection := true.
+	[
+		resultsTable items: filteredMessages.
+		self restoreTableSelectionFrom: filteredMessages previousMessage: aPreviousMessage ] ensure: [ updatingTableSelection := false ]
 ]
 
 { #category : 'updating' }
@@ -251,6 +323,23 @@ OPValidationResultsGUI >> refreshTheme [
 OPValidationResultsGUI >> rerunButton [
 
 	^ rerunButton
+]
+
+{ #category : 'private - updating' }
+OPValidationResultsGUI >> restoreTableSelectionFrom: filteredMessages previousMessage: aPreviousMessage [
+
+	| targetObject |
+	targetObject := session selectedObject.
+	targetObject ifNil: [
+			resultsTable unselectAll.
+			^ self ].
+	(aPreviousMessage isNotNil and: [ filteredMessages includes: aPreviousMessage ]) ifTrue: [
+			resultsTable selectItem: aPreviousMessage.
+			^ self ].
+	filteredMessages
+		detect: [ :eachMessage | eachMessage objectReference = targetObject ]
+		ifFound: [ :matchingMessage | resultsTable selectItem: matchingMessage ]
+		ifNone: [ resultsTable unselectAll ]
 ]
 
 { #category : 'accessing' }
@@ -269,9 +358,33 @@ OPValidationResultsGUI >> runWithValidator: aValidator [
 ]
 
 { #category : 'accessing' }
+OPValidationResultsGUI >> session [
+
+	^ session
+]
+
+{ #category : 'accessing' }
 OPValidationResultsGUI >> severityFilter [
 
 	^ severityFilter
+]
+
+{ #category : 'accessing' }
+OPValidationResultsGUI >> statusBannerLabel [
+
+	^ statusBannerLabel
+]
+
+{ #category : 'private - updating' }
+OPValidationResultsGUI >> statusBannerText [
+
+	session ifNil: [ ^ '' ].
+	session isStale ifTrue: [
+			session autoRefreshEnabled ifTrue: [ ^ 'Model changed — refreshing...' ].
+			session autoRefreshPausedReason ifNotNil: [ :reason | ^ reason , ' — model changed, click Re-run' ].
+			^ 'Model changed — results may be outdated' ].
+	session autoRefreshPausedReason ifNotNil: [ :reason | ^ reason , ' — click Re-run to update' ].
+	^ ''
 ]
 
 { #category : 'accessing' }
@@ -291,6 +404,22 @@ OPValidationResultsGUI >> updateDocumentationLink [
 				documentationLink
 					label: 'Validation rules documentation';
 					url: docUrl;
+					show ]
+]
+
+{ #category : 'private - updating' }
+OPValidationResultsGUI >> updateStatusBanner [
+
+	| bannerText |
+	bannerText := self statusBannerText.
+	bannerText isEmpty
+		ifTrue: [
+				statusBannerLabel
+					label: '';
+					hide ]
+		ifFalse: [
+				statusBannerLabel
+					label: bannerText;
 					show ]
 ]
 

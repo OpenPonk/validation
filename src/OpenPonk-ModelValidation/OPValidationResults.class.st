@@ -127,6 +127,31 @@ OPValidationResults >> messagesWithSeverity: aSeverityString [
 ]
 
 { #category : 'accessing' }
+OPValidationResults >> prunedToLiveObjects: aLiveObjectCollection [
+
+	| prunedResults |
+	prunedResults := self class new.
+	messages
+		select: [ :eachMessage | eachMessage objectReference isNil or: [ aLiveObjectCollection includes: eachMessage objectReference ] ]
+		thenDo: [ :eachMessage | prunedResults addResult: eachMessage ].
+	^ prunedResults
+]
+
+{ #category : 'accessing' }
+OPValidationResults >> referencedObjects [
+
+	| seenObjects orderedObjects |
+	seenObjects := IdentitySet new.
+	orderedObjects := OrderedCollection new.
+	messages do: [ :eachMessage |
+			eachMessage objectReference ifNotNil: [ :targetObject |
+					(seenObjects includes: targetObject) ifFalse: [
+							seenObjects add: targetObject.
+							orderedObjects add: targetObject ] ] ].
+	^ orderedObjects asArray
+]
+
+{ #category : 'accessing' }
 OPValidationResults >> size [
 
 	^ messages size

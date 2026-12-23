@@ -84,6 +84,41 @@ OPValidationResultsTest >> testHighestSeverityPrefersWarningOverInfo [
 ]
 
 { #category : 'tests' }
+OPValidationResultsTest >> testReferencedObjectsAndPrunedToLiveObjects [
+
+	| results firstElement secondElement removedElement firstError secondError removedWarning nilInfo pruned |
+	results := OPValidationResults new.
+	firstElement := OPTestValidationElement new name: 'First'.
+	secondElement := OPTestValidationElement new name: 'Second'.
+	removedElement := OPTestValidationElement new name: 'Removed'.
+	firstError := OPValidationError for: firstElement rule: nil text: 'E1'.
+	secondError := OPValidationWarning for: firstElement rule: nil text: 'W1'.
+	removedWarning := OPValidationWarning for: removedElement rule: nil text: 'Removed warning'.
+	nilInfo := OPValidationInfo for: nil rule: nil text: 'General info'.
+	results addResults: {
+			firstError.
+			secondError.
+			removedWarning.
+			nilInfo.
+			(OPValidationInfo for: secondElement rule: nil text: 'I2') }.
+
+	self assert: results referencedObjects equals: {
+			firstElement.
+			removedElement.
+			secondElement }.
+
+	pruned := results prunedToLiveObjects: (IdentitySet with: firstElement with: secondElement).
+	self assert: pruned size equals: 4.
+	self
+		deny: (pruned messages anySatisfy: [ :eachMessage | eachMessage objectReference == removedElement ])
+		description: 'Pruning must drop diagnostics targeting removed objects'.
+	self
+		assert: (pruned messages anySatisfy: [ :eachMessage | eachMessage objectReference isNil ])
+		description: 'Pruning must preserve diagnostics without an object reference'.
+	self assert: results size equals: 5
+]
+
+{ #category : 'tests' }
 OPValidationResultsTest >> testSeverityQueriesAndFiltering [
 
 	| results firstElement secondElement thirdElement error warning info |
